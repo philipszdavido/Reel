@@ -84,7 +84,8 @@ struct ClipSlider: View {
                 if key == \Clip.from || key == \Clip.to { ed.peek(clip.url, limit(v)) }
             }), range: range) {
                 guard let d = draft, let i = ed.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                ed.clips[i][keyPath: key] = d; draft = nil; ed.refresh()
+                ed.clips[i][keyPath: key] = d; draft = nil
+                if key == \Clip.volume { ed.applyVolume() } else { ed.refresh() }
             }
         }
     }

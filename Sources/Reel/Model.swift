@@ -30,6 +30,8 @@ func cm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
     @Published var selected: UUID?
     let clock = PlayState()
     var time: Double { get { clock.time } set { clock.time = newValue } }
+    @Published var format = ExportFormat.landscape { didSet { refresh() } }
+    @Published var fill = false { didSet { refresh() } }
     var target: CMTime?, seeking = false, peeking: URL?
     var assets: [URL: AVURLAsset] = [:]
     @Published var duration = 0.0
@@ -152,9 +154,12 @@ func cm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
         else { if time >= duration - 0.1 { seek(0) }; player.play() }
     }
 
-    func compose() async throws -> (AVMutableComposition, AVMutableVideoComposition?, AVMutableAudioMix) {
+    func compose(preview: Bool = false) async throws -> (AVMutableComposition, AVMutableVideoComposition?, AVMutableAudioMix) {
         let comp = AVMutableComposition()
-        let size = CGSize(width: 1920, height: 1080)
+        // The preview renders a quarter of the pixels, leaving headroom for the UI
+        let k: CGFloat = preview ? 0.5 : 1
+        let size = CGSize(width: format.size.width * k, height: format.size.height * k)
+        let margin = size.width / 48
         var layers: [AVMutableVideoCompositionLayerInstruction] = []
         var mix: [AVMutableAudioMixInputParameters] = []
         var mainV: AVMutableCompositionTrack?, mainA: AVMutableCompositionTrack?
@@ -172,9 +177,10 @@ func cm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
                 try track.insertTimeRange(range, of: src, at: cm(c.at))
                 let (natural, pref) = try await src.load(.naturalSize, .preferredTransform)
                 let r = CGRect(origin: .zero, size: natural).applying(pref)
-                let s = min(size.width / r.width, size.height / r.height) * (c.lane == .overlay ? 0.35 : 1)
-                let x = c.lane == .overlay ? size.width - r.width * s - 40 : (size.width - r.width * s) / 2
-                let y = c.lane == .overlay ? 40 : (size.height - r.height * s) / 2
+                let w = size.width / r.width, h = size.height / r.height
+                let s: CGFloat = c.lane == .main && fill ? Swift.max(w, h) : Swift.min(w, h) * (c.lane == .overlay ? 0.35 : 1)
+                let x = c.lane == .overlay ? size.width - r.width * s - margin : (size.width - r.width * s) / 2
+                let y = c.lane == .overlay ? margin : (size.height - r.height * s) / 2
                 let t = pref.concatenating(.init(translationX: -r.minX, y: -r.minY))
                     .concatenating(.init(scaleX: s, y: s)).concatenating(.init(translationX: x, y: y))
                 let layer = (main ? mainLayer : nil) ?? AVMutableVideoCompositionLayerInstruction(assetTrack: track)
@@ -206,14 +212,24 @@ func cm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
         peeking = nil; generation += 1; let g = generation
         Task {
             do {
-                let (comp, vc, mix) = try await compose()
+                let (comp, vc, mix) = try await compose(preview: true)
                 guard g == generation else { return }
                 let item = AVPlayerItem(asset: comp)
                 item.videoComposition = vc; item.audioMix = mix
+                let wasPlaying = player.rate != 0
                 player.replaceCurrentItem(with: item)
                 duration = comp.duration.seconds
                 seek(time)
+                if wasPlaying { player.play() }
             } catch { status = "Preview failed: \(error.localizedDescription)" }
+        }
+    }
+
+    // Volume changes only need a new mix, so playback carries on
+    func applyVolume() {
+        Task {
+            guard let (_, _, mix) = try? await compose(preview: true) else { return }
+            player.currentItem?.audioMix = mix
         }
     }
 
@@ -294,40 +310,14 @@ func cm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
         status = added == 0 ? "No speech found." : "Added \(added) subtitles."
     }
 
-    func export() {
-        guard busy == nil, duration > 0 else { return }
-        let p = NSSavePanel(); p.allowedContentTypes = [.mpeg4Movie]; p.nameFieldStringValue = "Edit.mp4"
-        guard p.runModal() == .OK, let url = p.url else { return }
-        guard !clips.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) else {
-            status = "Choose a different name. That file is used in this project."; return
-        }
-        busy = "Exporting"; progress = 0; cancelled = false; player.pause()
-        let lines = cues, text = srt
-        Task {
-            let fm = FileManager.default
-            let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
-            defer { try? fm.removeItem(at: temp); busy = nil }
-            do {
-                let (comp, vc, mix) = try await compose()
-                if let vc, !lines.isEmpty { burn(lines, into: vc) }
-                try await write(comp, preset: AVAssetExportPresetHighestQuality, type: .mp4, to: temp, video: vc, mix: mix)
-                // The old file is only replaced once the new one is complete
-                if fm.fileExists(atPath: url.path) { _ = try fm.replaceItemAt(url, withItemAt: temp) }
-                else { try fm.moveItem(at: temp, to: url) }
-                if !lines.isEmpty { try text.write(to: url.deletingPathExtension().appendingPathExtension("srt"), atomically: true, encoding: .utf8) }
-                status = "Exported \(url.lastPathComponent)"
-            } catch { status = cancelled ? "Export cancelled." : "Export failed: \(error.localizedDescription)" }
-        }
-    }
-
-    private func burn(_ subs: [Sub], into vc: AVMutableVideoComposition) {
+    func burn(_ subs: [Sub], into vc: AVMutableVideoComposition) {
         let frame = CGRect(origin: .zero, size: vc.renderSize)
         let parent = CALayer(), video = CALayer()
         parent.frame = frame; video.frame = frame; parent.addSublayer(video)
         for s in subs {
             let t = CATextLayer()
             t.string = s.text; t.fontSize = 48; t.alignmentMode = .center; t.isWrapped = true
-            t.frame = CGRect(x: 160, y: 50, width: frame.width - 320, height: 130)
+            t.frame = CGRect(x: 160, y: frame.height > frame.width ? frame.height * 0.18 : 50, width: frame.width - 320, height: 130)
             t.shadowOpacity = 1; t.shadowRadius = 4; t.shadowOffset = .zero; t.opacity = 0
             let a = CABasicAnimation(keyPath: "opacity")
             a.fromValue = 1; a.toValue = 1

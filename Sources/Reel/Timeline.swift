@@ -16,7 +16,7 @@ struct Timeline: View {
                 ForEach(["Overlay", "Video", "Audio", "Subtitles"], id: \.self) { name in
                     Text(name).font(.caption).foregroundStyle(.secondary).frame(height: name == "Subtitles" ? 30 : 52)
                 }
-            }.frame(width: 72).padding(.vertical, 8)
+            }.padding(.horizontal, 14).frame(width: 100, alignment: .leading).padding(.vertical, 8)
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 6) {
                     ruler(end, visible)
@@ -116,6 +116,15 @@ struct Block: View {
                         .offset(x: Double(i) * tile)
                 }
             }
+            let x0 = max(0, ((visible.lowerBound - start) / 3).rounded(.down) * 3)
+            let x1 = min(width, visible.upperBound - start)
+            if x1 > x0 {
+                Waveform(url: clip.url, from: clip.from, zoom: zoom, start: x0, width: x1 - x0)
+                    .frame(height: clip.lane == .audio ? 40 : 16)
+                    .background(.black.opacity(clip.lane == .audio ? 0 : 0.5))
+                    .opacity(clip.volume > 0 ? 1 : 0.2)
+                    .frame(height: 50, alignment: .bottom)
+            }
             Text(clip.url.lastPathComponent).font(.caption2).lineLimit(1)
                 .padding(.horizontal, 5).background(.black.opacity(0.55), in: Capsule()).padding(3)
         }
@@ -151,7 +160,10 @@ struct FrameTile: View {
         .frame(width: 72, height: 50).clipped().allowsHitTesting(false)
         .task(id: key) {
             if let hit = frames.object(forKey: key as NSString) { image = hit; return }
-            do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+            // Decoding frames competes with playback for the video decoder, so wait
+            do {
+                repeat { try await Task.sleep(for: .milliseconds(120)) } while ed.player.rate != 0
+            } catch { return }
             let g = AVAssetImageGenerator(asset: ed.asset(url))
             g.appliesPreferredTrackTransform = true
             g.maximumSize = CGSize(width: 160, height: 100)

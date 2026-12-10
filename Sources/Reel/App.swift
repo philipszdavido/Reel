@@ -61,7 +61,7 @@ struct Root: View {
                 Tool(title: "Subtitles", icon: "captions.bubble") { ed.transcribe() }.disabled(ed.duration == 0)
                 Spacer()
                 Text(ed.status).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(ed.status)
-                Button("Export") { ed.export() }.buttonStyle(Flat(filled: true)).disabled(ed.duration == 0)
+                ExportButton()
             }.padding(.leading, 84).padding(.trailing, 16).frame(height: 48).background(panel)
             HSplitView {
                 VStack(spacing: 0) {
@@ -74,6 +74,7 @@ struct Root: View {
             }
             HStack(spacing: 18) {
                 Tool(title: "Split", icon: "scissors") { ed.split() }
+                Tool(title: "Detach audio", icon: "waveform.badge.minus") { ed.detachAudio() }.disabled(ed.selected == nil)
                 Tool(title: "Replace", icon: "arrow.triangle.2.circlepath") { ed.replace() }.disabled(ed.selected == nil)
                 Tool(title: "Delete", icon: "trash") { ed.delete() }.disabled(ed.selected == nil)
                 Spacer()
@@ -111,7 +112,7 @@ struct Root: View {
                 Button("Import video") { ed.importFiles(nil, .main) }.controlSize(.large)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Player(player: ed.player).aspectRatio(16 / 9, contentMode: .fit)
+            Player(player: ed.player).aspectRatio(ed.format.size.width / ed.format.size.height, contentMode: .fit)
                 .overlay(alignment: .bottom) { Captions(clock: ed.clock) }
                 .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
