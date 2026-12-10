@@ -31,7 +31,7 @@ struct Transport: View {
     @ObservedObject var clock: PlayState
     var body: some View {
         Button { ed.toggle() } label: { Image(systemName: clock.playing ? "pause.fill" : "play.fill").frame(width: 24) }
-            .buttonStyle(.borderless).help("Play or pause (Space)")
+            .buttonStyle(Flat()).help("Play or pause (Space)")
         Text("\(Reel.clock(clock.time)) / \(Reel.clock(ed.duration))").monospacedDigit().foregroundStyle(.secondary)
     }
 }
@@ -46,14 +46,6 @@ struct Captions: View {
     }
 }
 
-struct Playhead: View {
-    @ObservedObject var clock: PlayState
-    let zoom: Double
-    var body: some View {
-        Rectangle().fill(.white).frame(width: 1.5).offset(x: clock.time * zoom).allowsHitTesting(false)
-    }
-}
-
 struct SubRow: View {
     @EnvironmentObject var ed: Editor
     let cue: Sub
@@ -61,12 +53,12 @@ struct SubRow: View {
         let text = Binding(get: { ed.subs.first { $0.id == cue.id }?.text ?? "" },
                            set: { v in if let i = ed.subs.firstIndex(where: { $0.id == cue.id }) { ed.subs[i].text = v } })
         HStack {
-            Button(clock(cue.start)) { ed.seek(cue.start) }.buttonStyle(.link).monospacedDigit()
-            TextField("Text", text: text)
-            Stepper("Length", onIncrement: { resize(0.25) }, onDecrement: { resize(-0.25) })
-                .labelsHidden().help("Make longer or shorter")
+            Button(clock(cue.start)) { ed.seek(cue.start) }.buttonStyle(Flat()).monospacedDigit()
+            TextField("Text", text: text).textFieldStyle(.plain).padding(6).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+            Button("−") { resize(-0.25) }.buttonStyle(Flat()).help("Shorter")
+            Button("+") { resize(0.25) }.buttonStyle(Flat()).help("Longer")
             Button { ed.subs.removeAll { $0.id == cue.id } } label: { Image(systemName: "xmark") }
-                .buttonStyle(.borderless).help("Delete subtitle")
+                .buttonStyle(Flat()).help("Delete subtitle")
         }
     }
     func resize(_ d: Double) {
@@ -87,11 +79,11 @@ struct ClipSlider: View {
                 Text(name); Spacer()
                 Text(key == \Clip.volume ? "\(Int(value * 100))%" : Reel.clock(value)).monospacedDigit().foregroundStyle(.secondary)
             }
-            Slider(value: Binding(get: { value }, set: { v in
+            FlatSlider(value: Binding(get: { value }, set: { v in
                 draft = limit(v)
                 if key == \Clip.from || key == \Clip.to { ed.peek(clip.url, limit(v)) }
-            }), in: range) { editing in
-                guard !editing, let d = draft, let i = ed.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+            }), range: range) {
+                guard let d = draft, let i = ed.clips.firstIndex(where: { $0.id == clip.id }) else { return }
                 ed.clips[i][keyPath: key] = d; draft = nil; ed.refresh()
             }
         }

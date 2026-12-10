@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
         Window("Reel", id: "main") {
             Root().environmentObject(ed).frame(minWidth: 1040, minHeight: 700).preferredColorScheme(.dark)
         }
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New project") { ed.newProject() }.keyboardShortcut("n")
@@ -43,7 +44,7 @@ struct Tool: View {
     let title: String, icon: String
     var action: () -> Void
     var body: some View {
-        Button(action: action) { Label(title, systemImage: icon) }.buttonStyle(.borderless).help(title)
+        Button(action: action) { Label(title, systemImage: icon) }.buttonStyle(Flat()).help(title)
     }
 }
 
@@ -60,8 +61,8 @@ struct Root: View {
                 Tool(title: "Subtitles", icon: "captions.bubble") { ed.transcribe() }.disabled(ed.duration == 0)
                 Spacer()
                 Text(ed.status).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(ed.status)
-                Button("Export") { ed.export() }.buttonStyle(.borderedProminent).disabled(ed.duration == 0)
-            }.padding(.horizontal, 16).frame(height: 48).background(panel)
+                Button("Export") { ed.export() }.buttonStyle(Flat(filled: true)).disabled(ed.duration == 0)
+            }.padding(.leading, 84).padding(.trailing, 16).frame(height: 48).background(panel)
             HSplitView {
                 VStack(spacing: 0) {
                     preview
@@ -77,11 +78,11 @@ struct Root: View {
                 Tool(title: "Delete", icon: "trash") { ed.delete() }.disabled(ed.selected == nil)
                 Spacer()
                 Image(systemName: "plus.magnifyingglass").foregroundStyle(.secondary)
-                Slider(value: $zoom, in: 4...120).frame(width: 130).controlSize(.small)
+                FlatSlider(value: Binding(get: { log(zoom) }, set: { zoom = exp($0) }), range: log(4.0)...log(2200.0)).frame(width: 150)
             }.padding(.horizontal, 16).frame(height: 38).background(panel)
             Timeline(zoom: zoom).frame(height: 264)
         }
-        .background(Color.black).tint(.teal)
+        .background(Color.black).tint(.teal).buttonStyle(Flat()).ignoresSafeArea(edges: .top)
         .disabled(ed.busy != nil)
         .overlay {
             if let task = ed.busy {
@@ -151,84 +152,3 @@ struct Inspector: View {
     }
 }
 
-struct Timeline: View {
-    @EnvironmentObject var ed: Editor
-    let zoom: Double
-    var body: some View {
-        let all = ed.placed
-        let end = max(ed.duration, 30)
-        HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Color.clear.frame(height: 22)
-                ForEach(["Overlay", "Video", "Audio", "Subtitles"], id: \.self) { name in
-                    Text(name).font(.caption).foregroundStyle(.secondary).frame(height: name == "Subtitles" ? 30 : 52)
-                }
-            }.frame(width: 72).padding(.vertical, 8)
-            ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 6) {
-                    ruler(end)
-                    lane(all.filter { $0.lane == .overlay }, .indigo, end)
-                    lane(all.filter { $0.lane == .main }, .teal, end)
-                    lane(all.filter { $0.lane == .audio }, .mint, end)
-                    ZStack(alignment: .leading) {
-                        ForEach(ed.cues) { s in
-                            Text(s.text).font(.caption).lineLimit(1)
-                                .frame(width: max(4, (s.end - s.start) * zoom - 2), height: 28)
-                                .background(.orange.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
-                                .offset(x: s.start * zoom)
-                                .onTapGesture { ed.seek(s.start) }
-                        }
-                    }.frame(width: end * zoom, height: 30, alignment: .leading)
-                }
-                .overlay(alignment: .topLeading) {
-                    Playhead(clock: ed.clock, zoom: zoom)
-                }
-                .padding(8)
-            }
-        }.background(canvas)
-    }
-    func ruler(_ end: Double) -> some View {
-        let step = zoom < 12 ? 30.0 : zoom < 45 ? 5.0 : 1.0
-        return ZStack(alignment: .leading) {
-            panel
-            ForEach(Array(stride(from: 0, to: end, by: step)), id: \.self) { t in
-                Text(clock(t)).font(.caption2).foregroundStyle(.secondary).offset(x: t * zoom + 3)
-            }
-        }
-        .frame(width: end * zoom, height: 22)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).onChanged { ed.player.pause(); ed.seek($0.location.x / zoom) })
-    }
-    func lane(_ items: [Clip], _ color: Color, _ end: Double) -> some View {
-        ZStack(alignment: .leading) {
-            panel.opacity(0.5)
-            ForEach(items) { Block(clip: $0, color: color, zoom: zoom) }
-        }.frame(width: end * zoom, height: 52, alignment: .leading)
-    }
-}
-
-struct Block: View {
-    @EnvironmentObject var ed: Editor
-    let clip: Clip, color: Color, zoom: Double
-    @GestureState private var drag = 0.0
-    var body: some View {
-        HStack(spacing: 6) {
-            if let t = clip.thumb { Image(nsImage: t).resizable().scaledToFill().frame(width: 70, height: 50).clipped() }
-            else { Image(systemName: "waveform").padding(.leading, 8) }
-            Text(clip.url.lastPathComponent).font(.caption).lineLimit(1)
-        }
-        .frame(width: max(4, clip.length * zoom - 2), height: 50, alignment: .leading)
-        .background(color.opacity(0.4))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: ed.selected == clip.id ? 1.5 : 0))
-        .contentShape(Rectangle())
-        .onTapGesture { ed.selected = clip.id }
-        .gesture(DragGesture(minimumDistance: 5)
-            .updating($drag) { v, s, _ in if clip.lane != .main { s = v.translation.width } }
-            .onEnded { v in
-                guard clip.lane != .main, let i = ed.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                ed.clips[i].at = max(0, clip.at + v.translation.width / zoom); ed.refresh()
-            })
-        .offset(x: clip.at * zoom + drag)
-    }
-}
