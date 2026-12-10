@@ -2,11 +2,16 @@
 # Local:   ./build.sh
 # Release: SIGN_ID="Developer ID Application: Name (TEAMID)" NOTARY_PROFILE=reel ./build.sh
 set -e
+if [ "$(id -u)" = 0 ]; then echo "Run without sudo" >&2; exit 1; fi
 if [ -n "$NOTARY_PROFILE" ] && [ -z "$SIGN_ID" ]; then echo "Notarization needs SIGN_ID" >&2; exit 1; fi
 swift build -c release --arch arm64 --arch x86_64
 rm -rf Reel.app Reel-release.zip
 mkdir -p Reel.app/Contents/MacOS Reel.app/Contents/Resources
-cp .build/apple/Products/Release/Reel Reel.app/Contents/MacOS/
+# The output folder differs between Xcode versions, so ask SwiftPM
+BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Reel"
+[ -f "$BIN" ] || BIN="$(find .build -type f -name Reel -path '*Release*' ! -path '*dSYM*' ! -path '*Intermediates*' | head -n 1)"
+[ -f "$BIN" ] || { echo "Built binary not found under .build" >&2; exit 1; }
+cp "$BIN" Reel.app/Contents/MacOS/Reel
 
 TMP=$(mktemp -d); SET="$TMP/AppIcon.iconset"; mkdir "$SET"
 for s in 16 32 128 256 512; do

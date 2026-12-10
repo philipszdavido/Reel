@@ -28,7 +28,7 @@ func cm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
     @Published var clips: [Clip] = []
     @Published var subs: [Sub] = []
     @Published var selected: UUID?
-    let clock = Clock()
+    let clock = PlayState()
     var time: Double { get { clock.time } set { clock.time = newValue } }
     var target: CMTime?, seeking = false, peeking: URL?
     var assets: [URL: AVURLAsset] = [:]
@@ -164,7 +164,7 @@ func cm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
         let ordered = all.filter { $0.lane == .overlay }.reversed() + all.filter { $0.lane != .overlay }
 
         for c in ordered {
-            let asset = asset(c.url)
+            let asset = self.asset(c.url)
             let range = CMTimeRange(start: cm(c.from), end: cm(c.to))
             let main = c.lane == .main
             if c.lane != .audio, let src = try await asset.loadTracks(withMediaType: .video).first {

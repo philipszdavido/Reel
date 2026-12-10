@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Fast-changing playback state, so only a few small views redraw during playback
-@MainActor final class Clock: ObservableObject {
+@MainActor final class PlayState: ObservableObject {
     @Published var time = 0.0
     @Published var playing = false
 }
@@ -10,7 +10,7 @@ extension Editor {
     // Subtitles in timeline time, following their clips through cuts and moves
     var cues: [Sub] {
         let byID = Dictionary(uniqueKeysWithValues: placed.map { ($0.id, $0) })
-        return subs.compactMap { s in
+        return subs.compactMap { s -> Sub? in
             guard let id = s.clip else { return s }
             guard let c = byID[id] else { return nil }
             let a = max(s.start, c.from), b = min(s.end, c.to)
@@ -28,7 +28,7 @@ extension Editor {
 
 struct Transport: View {
     @EnvironmentObject var ed: Editor
-    @ObservedObject var clock: Clock
+    @ObservedObject var clock: PlayState
     var body: some View {
         Button { ed.toggle() } label: { Image(systemName: clock.playing ? "pause.fill" : "play.fill").frame(width: 24) }
             .buttonStyle(.borderless).help("Play or pause (Space)")
@@ -38,7 +38,7 @@ struct Transport: View {
 
 struct Captions: View {
     @EnvironmentObject var ed: Editor
-    @ObservedObject var clock: Clock
+    @ObservedObject var clock: PlayState
     var body: some View {
         if let s = ed.cues.first(where: { clock.time >= $0.start && clock.time < $0.end }) {
             Text(s.text).font(.title3.bold()).multilineTextAlignment(.center).shadow(color: .black, radius: 3).padding(16)
@@ -47,7 +47,7 @@ struct Captions: View {
 }
 
 struct Playhead: View {
-    @ObservedObject var clock: Clock
+    @ObservedObject var clock: PlayState
     let zoom: Double
     var body: some View {
         Rectangle().fill(.white).frame(width: 1.5).offset(x: clock.time * zoom).allowsHitTesting(false)
@@ -63,7 +63,7 @@ struct SubRow: View {
         HStack {
             Button(clock(cue.start)) { ed.seek(cue.start) }.buttonStyle(.link).monospacedDigit()
             TextField("Text", text: text)
-            Stepper("Length") { resize(0.25) } onDecrement: { resize(-0.25) }
+            Stepper("Length", onIncrement: { resize(0.25) }, onDecrement: { resize(-0.25) })
                 .labelsHidden().help("Make longer or shorter")
             Button { ed.subs.removeAll { $0.id == cue.id } } label: { Image(systemName: "xmark") }
                 .buttonStyle(.borderless).help("Delete subtitle")
