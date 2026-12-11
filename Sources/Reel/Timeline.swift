@@ -132,15 +132,55 @@ struct Block: View {
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: ed.selected == clip.id ? 2 : 0))
         .contentShape(Rectangle())
-        .onTapGesture(coordinateSpace: .named("content")) { p in ed.selected = clip.id; ed.seek(p.x / zoom) }
-        .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named("content"))
+        .onTapGesture(coordinateSpace: .named("content")) { p in
+            NSApp.keyWindow?.makeFirstResponder(nil); ed.selected = clip.id; ed.seek(p.x / zoom)
+        }
+        .gesture(hold.exclusively(before: move))
+        .overlay(alignment: .topLeading) { if ed.selected == clip.id { selection } }
+        .offset(x: start + drag)
+    }
+
+    private func source(_ x: Double) -> Double { clip.from + x / zoom - clip.at }
+
+    // Press and hold, then slide, to mark a stretch of the clip
+    private var hold: some Gesture {
+        LongPressGesture(minimumDuration: 0.25)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("content")))
+            .onChanged { v in
+                guard case .second(true, let d) = v else { return }
+                NSCursor.crosshair.set()
+                if let d { ed.setMark(clip, source(d.startLocation.x), source(d.location.x)) }
+            }
+    }
+    private var move: some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named("content"))
             .updating($drag) { v, s, _ in if clip.lane != .main { s = v.translation.width } }
             .onChanged { v in if clip.lane == .main { ed.player.pause(); ed.seek(v.location.x / zoom) } }
             .onEnded { v in
                 guard clip.lane != .main, let i = ed.clips.firstIndex(where: { $0.id == clip.id }) else { return }
                 ed.clips[i].at = max(0, clip.at + v.translation.width / zoom); ed.refresh()
-            })
-        .offset(x: start + drag)
+            }
+    }
+    private var selection: some View {
+        let r = ed.range(clip)
+        let x = (r.a - clip.from) * zoom, w = max(2, (r.b - r.a) * zoom)
+        return ZStack(alignment: .topLeading) {
+            Rectangle().fill(.red.opacity(ed.markedClip == nil ? 0 : 0.25))
+                .overlay(Rectangle().stroke(.red, lineWidth: 2))
+                .frame(width: w, height: 50).offset(x: x).allowsHitTesting(false)
+            handle.offset(x: x).highPriorityGesture(edge { ed.setMark(clip, r.b, min($0, r.b - 0.1)) })
+            handle.offset(x: x + w - 16).highPriorityGesture(edge { ed.setMark(clip, r.a, max($0, r.a + 0.1)) })
+        }
+    }
+    private var handle: some View {
+        RoundedRectangle(cornerRadius: 3).fill(.red)
+            .overlay(Capsule().fill(.white).frame(width: 2, height: 18))
+            .frame(width: 16, height: 50).contentShape(Rectangle())
+            .onHover { if $0 { NSCursor.resizeLeftRight.set() } else { NSCursor.arrow.set() } }
+    }
+    private func edge(_ change: @escaping (Double) -> Void) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("content"))
+            .onChanged { change(source($0.location.x)) }
     }
 }
 

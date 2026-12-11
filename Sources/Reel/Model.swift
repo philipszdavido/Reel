@@ -32,6 +32,8 @@ func cm(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
     var time: Double { get { clock.time } set { clock.time = newValue } }
     @Published var format = ExportFormat.landscape { didSet { refresh() } }
     @Published var fill = false { didSet { refresh() } }
+    @Published var mark: Mark?
+    @Published var chrome = true
     var target: CMTime?, seeking = false, peeking: URL?
     var assets: [URL: AVURLAsset] = [:]
     @Published var duration = 0.0

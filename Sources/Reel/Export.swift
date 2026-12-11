@@ -76,6 +76,7 @@ struct ExportButton: View {
                         Button((f == ed.format ? "● " : "○ ") + f.rawValue) { ed.format = f }
                     }
                     Divider()
+                    Button(ed.chrome ? "App overlay: On" : "App overlay: Off") { ed.chrome.toggle() }
                     Button(ed.fill ? "Frame: Fill (crop)" : "Frame: Fit (bars)") { ed.fill.toggle() }
                 }.buttonStyle(Flat()).padding(10).frame(width: 190, alignment: .leading)
             }

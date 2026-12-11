@@ -66,6 +66,23 @@ struct SubRow: View {
     }
 }
 
+// Same values as the red handles on the timeline
+struct MarkSliders: View {
+    @EnvironmentObject var ed: Editor
+    let clip: Clip
+    var body: some View {
+        let r = ed.range(clip)
+        let bounds = clip.from...max(clip.to, clip.from + 0.1)
+        row("Cut from", r.a)
+        FlatSlider(value: Binding(get: { r.a }, set: { ed.setMark(clip, r.b, min($0, r.b - 0.1)) }), range: bounds)
+        row("Cut to", r.b)
+        FlatSlider(value: Binding(get: { r.b }, set: { ed.setMark(clip, r.a, max($0, r.a + 0.1)) }), range: bounds)
+    }
+    func row(_ name: String, _ v: Double) -> some View {
+        HStack { Text(name); Spacer(); Text(Reel.clock(v)).monospacedDigit().foregroundStyle(.red) }
+    }
+}
+
 // Keeps the value local while dragging and commits once on release
 struct ClipSlider: View {
     @EnvironmentObject var ed: Editor

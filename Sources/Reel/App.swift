@@ -75,6 +75,8 @@ struct Root: View {
             HStack(spacing: 18) {
                 Tool(title: "Split", icon: "scissors") { ed.split() }
                 Tool(title: "Detach audio", icon: "waveform.badge.minus") { ed.detachAudio() }.disabled(ed.selected == nil)
+                Tool(title: "Cut out", icon: "rectangle.split.3x1") { ed.cutOut() }.disabled(ed.markedClip == nil)
+                Tool(title: "Keep selection", icon: "crop") { ed.keepSelection() }.disabled(ed.markedClip == nil)
                 Tool(title: "Replace", icon: "arrow.triangle.2.circlepath") { ed.replace() }.disabled(ed.selected == nil)
                 Tool(title: "Delete", icon: "trash") { ed.delete() }.disabled(ed.selected == nil)
                 Spacer()
@@ -99,8 +101,13 @@ struct Root: View {
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
                 // Space plays, unless someone is typing
-                guard e.keyCode == 49, ed.busy == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return e }
-                ed.toggle(); return nil
+                guard ed.busy == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return e }
+                switch e.keyCode {
+                case 49: ed.toggle()
+                case 51, 117: ed.deleteKey()
+                default: return e
+                }
+                return nil
             }
         }
     }
@@ -113,7 +120,7 @@ struct Root: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Player(player: ed.player).aspectRatio(ed.format.size.width / ed.format.size.height, contentMode: .fit)
-                .overlay(alignment: .bottom) { Captions(clock: ed.clock) }
+                .overlay { Screen() }
                 .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -126,8 +133,7 @@ struct Inspector: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let c = ed.placed.first(where: { $0.id == ed.selected }) {
                     Text(c.url.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
-                    slider("Cut from", c, \.from, 0...max(0.1, c.full)) { max(0, min($0, c.to - 0.1)) }
-                    slider("Cut to", c, \.to, 0...max(0.1, c.full)) { min(c.full, max($0, c.from + 0.1)) }
+                    MarkSliders(clip: c)
                     if c.lane == .main {
                         HStack { Button("Move earlier") { ed.move(-1) }; Button("Move later") { ed.move(1) } }
                     } else {
